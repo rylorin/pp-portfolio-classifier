@@ -1,5 +1,5 @@
 <client>
-  <version>69</version>
+  <version>70</version>
   <baseCurrency>EUR</baseCurrency>
   <securities>
     <security>
@@ -412,20 +412,6 @@
       </attributes>
       <isRetired>true</isRetired>
       <updatedAt>2026-02-23T13:55:27.652742Z</updatedAt>
-    </security>
-    <security>
-      <uuid>963629ee-ebe2-4db2-b7bb-e769eb25c4a5</uuid>
-      <name>AM PEA MSCI EM ESG TRN ETF-E</name>
-      <currencyCode>EUR</currencyCode>
-      <isin>FR0013412020</isin>
-      <tickerSymbol>PAEEM.PA</tickerSymbol>
-      <feed>MANUAL</feed>
-      <prices/>
-      <attributes>
-        <map/>
-      </attributes>
-      <isRetired>false</isRetired>
-      <updatedAt>2026-02-24T10:09:11.865716Z</updatedAt>
     </security>
     <security>
       <uuid>d035ff44-3d45-41e9-bc07-b86bb3983758</uuid>
@@ -1050,7 +1036,7 @@
                 <rank>10</rank>
               </assignment>
               <assignment>
-                <investmentVehicle class="security" reference="../../../../../../../../securities/security[25]"/>
+                <investmentVehicle class="security" reference="../../../../../../../../securities/security[24]"/>
                 <weight>10000</weight>
                 <rank>11</rank>
               </assignment>

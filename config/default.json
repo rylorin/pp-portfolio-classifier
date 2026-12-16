@@ -7,6 +7,33 @@
     "viewId": "ITsnapshot",
     "Morningstar Direct Web Services API": "https://www.postman.com/dynamic-services-morningstar-com/morningstar-direct-web-services/request/pnun7vq/investment-details-mutual-fund-snapshot-view"
   },
+  "provider": "auto",
+  "routing": {
+    "ETF": ["justetf", "morningstar"],
+    "Fund": ["morningstar", "justetf"],
+    "Stock": ["yahoo", "morningstar"],
+    "Crypto": ["coingecko"],
+    "Unknown": ["morningstar", "justetf", "yahoo", "coingecko"]
+  },
+  "providers": {
+    "defaultOrder": ["morningstar", "justetf", "yahoo", "coingecko"],
+    "morningstar": {
+      "domain": "de",
+      "baseUrl": "https://www.emea-api.morningstar.com/ecint/v1",
+      "salBaseUrl": "https://www.emea-api.morningstar.com/sal/sal-service",
+      "viewId": "ITsnapshot"
+    },
+    "justetf": {
+      "baseUrl": "https://www.justetf.com",
+      "language": "fr"
+    },
+    "yahoo": {
+      "baseUrl": "https://query1.finance.yahoo.com"
+    },
+    "coingecko": {
+      "baseUrl": "https://api.coingecko.com/api/v3"
+    }
+  },
   "mappings": {
     "Morningstar Direct Web Services Codes": "https://developer.morningstar.com/content/hidden-from-navigation/morningstar-direct-web-services-security-details-api.xlsx",
     "AssetTypeMap": {

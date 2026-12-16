@@ -1,6 +1,6 @@
 import config from "config";
 import { filter as _filter, get } from "lodash";
-import { MorningstarAPI } from "./morningstar-api";
+import { DataProvider } from "./providers/data-provider";
 import { EmbeddedTaxonomyConfig, PPSecurity, TaxonomyResult } from "./types";
 import { XMLHandler } from "./xml-helper";
 
@@ -57,6 +57,25 @@ interface TaxonomyConfig {
    */
   notClassifiedField?: string;
 
+  /**
+   * Include Not Classified weight in overall weight calculation.
+   * If true, the weights of classified items will be adjusted proportionally
+   * to their share of the total fund (i.e., weight * (1 - NotClassified%)).
+   * If false, the Not Classified portion will be ignored and weights will
+   * represent the share of classified items.
+   * Default is false.
+   */
+  inclNotClassified?: false | boolean;
+
+  /**
+   * Raw values mode: if true, the mapping dictionary is ignored and the raw
+   * key values from the data provider are used directly as category names.
+   * Useful for providers (e.g. JustETF) that return human-readable names
+   * instead of Morningstar codes.
+   * Default is false.
+   */
+  rawValues?: false | boolean;
+
   // Stock config
   stockConfig?: StockConfig;
 }
@@ -65,12 +84,12 @@ type Assignment = { path: string[]; weight: number };
 
 export class Classifier {
   private xmlHandler: XMLHandler;
-  private api: MorningstarAPI;
+  private api: DataProvider;
   private taxonomiesConfig: Record<string, TaxonomyConfig>;
   private globalMappings: Record<string, Record<string, string | string[]>>;
   private embeddedTaxonomiesConfig: Record<string, EmbeddedTaxonomyConfig>;
 
-  constructor(xmlHandler: XMLHandler, api: MorningstarAPI) {
+  constructor(xmlHandler: XMLHandler, api: DataProvider) {
     this.xmlHandler = xmlHandler;
     this.api = api;
     this.taxonomiesConfig = config.get("taxonomies");
@@ -100,7 +119,7 @@ export class Classifier {
     if (!security.isin && !security.isinOverride) return;
     if (security.ignoreTaxonomies === true) return;
 
-    const securityInfo = await this.api.getSecurityData(security.isinOverride || security.isin!);
+    let securityInfo = await this.getSecurityDataForSecurity(security);
     if (!securityInfo) {
       console.log(`  > No data found for ${security.name}.`);
       return;
@@ -116,6 +135,24 @@ export class Classifier {
       console.error(`  > Unknown security type: ${securityInfo.type}! Skipping...`);
       // console.debug(securityInfo);
     }
+  }
+
+  /**
+   * Récupère les données pour une sécurité, en utilisant le routing contextuel
+   * si le provider l'implémente (ProviderRouter), sinon en appelant directement
+   * getSecurityData(isin).
+   */
+  private async getSecurityDataForSecurity(security: PPSecurity): Promise<any> {
+    const isin = security.isinOverride || security.isin!;
+
+    // Si le provider implégetSecurityDataForSecurity (ex: ProviderRouter),
+    // on lui passe le contexte de sécurité pour un routing intelligent.
+    if (typeof (this.api as any).getSecurityDataForSecurity === "function") {
+      return (this.api as any).getSecurityDataForSecurity(security);
+    }
+
+    // Sinon, appel direct avec l'ISIN
+    return this.api.getSecurityData(isin);
   }
 
   private async classifyFund(security: PPSecurity, data: any): Promise<void> {
@@ -178,10 +215,29 @@ export class Classifier {
       // The data we want is usually nested in a 'BreakdownValues' array inside the filtered items
       let itemsToProcess: any[] = [];
       for (const group of filteredData) {
-        if (group.BreakdownValues && Array.isArray(group.BreakdownValues)) {
-          itemsToProcess.push(...group.BreakdownValues); // eslint-disable-line @typescript-eslint/no-unsafe-argument
+        let NotClassified = 0;
+        if (group.NotClassified && taxConfig.inclNotClassified) {
+          NotClassified = group.NotClassified;
+          const factor = 1 - NotClassified / 100;
+          if (group.BreakdownValues && Array.isArray(group.BreakdownValues)) {
+            const scaled = group.BreakdownValues.map((item: any) => ({
+              Value: item.Value * factor,
+              Type: item.Type,
+            }));
+            itemsToProcess.push(...scaled);
+          } else {
+            const scaled = group.map((item: any) => ({
+              Value: item.Value * factor,
+              Type: item.Type,
+            }));
+            itemsToProcess.push(...scaled);
+          }
         } else {
-          itemsToProcess.push(group);
+          if (group.BreakdownValues && Array.isArray(group.BreakdownValues)) {
+            itemsToProcess.push(...group.BreakdownValues); // eslint-disable-line @typescript-eslint/no-unsafe-argument
+          } else {
+            itemsToProcess.push(group);
+          }
         }
       }
 
@@ -227,6 +283,7 @@ export class Classifier {
     taxonomyId: string,
   ): Assignment[] {
     const mapping = this.getMapping(taxConfig.mapping);
+    const useRawValues = taxConfig.rawValues === true;
     for (const item of itemsToProcess) {
       const key = item[taxConfig.keyField];
       const value = item[taxConfig.valueField];
@@ -237,7 +294,7 @@ export class Classifier {
           console.warn(`    [${taxonomyId}] Invalid weight for key: '${key}' (Value: ${value})`);
           continue;
         }
-        if (!Object.keys(mapping).length) {
+        if (useRawValues || !Object.keys(mapping).length) {
           // Check if an assignment with this path already exists and accumulate weights
           const existingAssignment = assignments.find((a) => this.pathEquals(a.path, [key as string]));
           if (existingAssignment) {
@@ -479,6 +536,10 @@ export class Classifier {
             console.warn(`    [${taxonomyId}] Cannot fetch SAL data without secid.`);
             continue;
           }
+          if (!this.api.getSalData) {
+            console.warn(`    [${taxonomyId}] Le provider ne supporte pas getSalData.`);
+            continue;
+          }
           const salData = await this.api.getSalData(secid, stockConfig.salEndpoint);
           if (!salData) {
             console.warn(`    [${taxonomyId}] No SAL data retrieved.`);
@@ -507,9 +568,9 @@ export class Classifier {
         }
 
         const mapping = this.getMapping(stockConfig.mapping);
+        const useRawValues = taxConfig.rawValues === true;
         if (key) {
-          // console.debug(security.name, key, mapping[key]);
-          if (!Object.keys(mapping).length) {
+          if (useRawValues || !Object.keys(mapping).length) {
             assignments.push({ path: [key], weight: 10000 });
           } else if (key in mapping) {
             const targetClass = mapping[key];

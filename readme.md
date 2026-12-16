@@ -57,23 +57,59 @@ npx pp-portfolio-classifier <path_to_your_portfolio.xml> [output_path.xml]
 
 The project uses `node-config` for configuration management.
 
+### Providers & Data Sources
+
+The classifier now supports **multiple data providers**. You can choose which provider to use for each asset class (ETF, Fund, Stock, Crypto) via the `routing` configuration.
+
+Available providers:
+
+| Provider | Asset Classes | Auth | Notes |
+|----------|--------------|------|-------|
+| **morningstar** | ETF, Fund, Stock | Optional (username/password) | Original provider. Free token scraping stopped working 2026-05-30. Requires a paid subscription for full API access. |
+| **justetf** | ETF, Fund | None | Web scraping of justetf.com. Best free alternative for European ETFs. No API key required, but HTML scraping is fragile. |
+| **yahoo** | Stock, ETF | None | Yahoo Finance endpoints. Good for stocks (sector, industry, country). |
+| **coingecko** | Crypto | None | CoinGecko API. For cryptocurrencies only. |
+
+The default router tries providers in order and stops at the first one that returns data.
+
+> **Convention de valeurs (facteur d'échelle)** : les valeurs de poids (`Value`, `Weighting`) doivent être exprimées en **pourcentage brut** (ex: `70.5` pour 70,5%), **pas** en fraction (ex: `0.705`). Le `Classifier` applique déjà un facteur `* 100` dans `assignItems()` pour convertir en centièmes de pourcent attendus par Portfolio Performance (10000 = 100%). Un provider qui diviserait par 100 produirait des poids 10000 fois trop petits, qui seraient filtrés par `normalizeBreakdown()`. Règle : si le provider lit "70,50%" sur une page web, il doit retourner `Value: 70.5`, pas `Value: 0.705`.
+
 ### Credentials
 
-The script is pre-configured with default values for taxonomies and Morningstar API settings.
+If you use the **morningstar** provider with a paid subscription, add your credentials in `config/local.json`:
 
-However, you need to add your Morningstar credentials in a `config/local.json` file:
-
-````json
+```json
 {
   "morningstar": {
-    "username": "your-moningstar-username",
-    "password": "your-moningstar-password"
+    "username": "your-morningstar-username",
+    "password": "your-morningstar-password"
   }
 }
+```
 
-If you don't have a Morningstar account, you can create one [here](https://www.morningstar.com/fr/fr/user/register); but a subscription is required to access the Morningstar API.
+If you don't provide credentials, Morningstar will try the free token-scraping fallback, which **stopped working on 2026-05-30**. In that case, switch to another provider (e.g., JustETF for ETFs).
 
-> If you don't provide the credentials, the script will try to bypass Morningstar authentication which stopped working on 2026-05-30.
+### Routing Configuration
+
+You can configure which provider is used for each asset class in `config/local.json`:
+
+```json
+{
+  "routing": {
+    "ETF": ["justetf", "morningstar"],
+    "Fund": ["morningstar", "justetf"],
+    "Stock": ["yahoo", "morningstar"],
+    "Crypto": ["coingecko"]
+  },
+  "providers": {
+    "defaultOrder": ["morningstar", "justetf", "yahoo", "coingecko"]
+  }
+}
+```
+
+The router detects the asset class from the security name (ETF/fund keywords, crypto keywords, etc.) and tries the providers in the listed order. The first provider to return valid data wins.
+
+> **JustETF scraping warning**: JustETF does not provide a public API. This provider scrapes HTML pages, which may break if JustETF changes its website structure. Always keep a fallback provider (e.g., Morningstar) in your routing.
 
 ### Advanced Customization (Optional)
 
@@ -87,6 +123,16 @@ This is ideal for adapting category names to your language or customize taxonomi
 
 ```json
 {
+  "routing": {
+    "ETF": ["justetf", "morningstar"],
+    "Fund": ["morningstar", "justetf"],
+    "Stock": ["yahoo", "morningstar"],
+    "Crypto": ["coingecko"]
+  },
+  "morningstar": {
+    "username": "your-morningstar-username",
+    "password": "your-morningstar-password"
+  },
   "mappings": {
     "AssetTypeMap": {
       "1": "Actions",
@@ -150,6 +196,7 @@ This is ideal for adapting category names to your language or customize taxonomi
 - `stockConfig`: Specific configuration for stocks.
 - `maxItems`: Limit the number of MorningStar breakdown entries used to build the taxonomy. Useful for large taxonomies like `holding`.
 - `notClassifiedField`: The name of the field used to store unclassified breakdown weight total.
+- `inclNotClassified`: In multi-asset fund breakdowns, Morningstar reports weights as a percentage of the classified fraction. Set to `true` to rescale weights to the percentage of total fund composition by multiplying with `(1 - NotClassified/100)`. Default is `false`.
 
 ### How Mappings Work
 

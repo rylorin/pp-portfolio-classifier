@@ -6,7 +6,7 @@ initConfig();
 
 import * as path from "path";
 import { Classifier } from "./classifier";
-import { MorningstarAPI } from "./morningstar-api";
+import { ProviderRouter } from "./providers/provider-router";
 import { XMLHandler } from "./xml-helper";
 
 async function main(): Promise<void> {
@@ -23,7 +23,7 @@ async function main(): Promise<void> {
 
   // 1. Init modules
   const xmlHandler = new XMLHandler();
-  const api = new MorningstarAPI();
+  const api = new ProviderRouter();
   const classifier = new Classifier(xmlHandler, api);
 
   // 2. Load XML
