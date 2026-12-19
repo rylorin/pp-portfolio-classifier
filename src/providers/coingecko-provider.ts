@@ -34,11 +34,11 @@ export class CoinGeckoProvider implements DataProvider {
       // Rechercher la crypto par nom/symbole/ISIN
       const coinId = await this.searchCoin(identifier);
       if (!coinId) {
-        console.warn(`  > CoinGecko: aucune crypto trouvée pour ${identifier}`);
+        console.warn(`  ⚠️ CoinGecko: aucune crypto trouvée pour ${identifier}`);
         return null;
       }
 
-      console.log(`  > CoinGecko: fetching ${coinId}`);
+      console.log(`  🔍 CoinGecko: fetching ${coinId}`);
 
       const response = await axios.get(`${this.baseUrl}/coins/${coinId}`, {
         params: { localization: "false", tickers: "false", market_data: "false", community_data: "false", developer_data: "false", sparkline: "false" },
@@ -65,7 +65,7 @@ export class CoinGeckoProvider implements DataProvider {
         provider: "coingecko",
       };
     } catch (error: any) {
-      console.warn(`  Warning: CoinGecko provider failed for ${identifier}: ${error.message}`);
+      console.error(`  ❌ CoinGecko provider failed for ${identifier}: ${error.message}`);
       return null;
     }
   }

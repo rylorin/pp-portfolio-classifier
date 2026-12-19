@@ -3,6 +3,7 @@ import { DataProvider, SecurityDataResponse } from "./data-provider";
 import { MorningstarProvider } from "./morningstar-provider";
 import { JustETFProvider } from "./justetf-provider";
 import { ExtraETFProvider } from "./extraetf-provider";
+import { BoursoramaProvider } from "./boursorama-provider";
 import { YahooProvider } from "./yahoo-provider";
 import { CoinGeckoProvider } from "./coingecko-provider";
 import { PPSecurity } from "../types";
@@ -24,6 +25,7 @@ export class ProviderRouter implements DataProvider {
     this.register(new MorningstarProvider());
     this.register(new JustETFProvider());
     this.register(new ExtraETFProvider());
+    this.register(new BoursoramaProvider());
     this.register(new YahooProvider());
     this.register(new CoinGeckoProvider());
 
@@ -98,17 +100,17 @@ export class ProviderRouter implements DataProvider {
       try {
         const result = await provider.getSecurityData(identifier);
         if (result && result.data && this.hasMeaningfulDataBasic(result)) {
-          console.log(`  > Données récupérées via ${providerName} pour ${identifier}`);
+          console.log(`  ✅ Données récupérées via ${providerName} pour ${identifier}`);
           return result;
         }
       } catch (error: any) {
         errors.push(`${providerName}: ${error.message}`);
-        console.warn(`  > Provider ${providerName} a échoué pour ${identifier}: ${error.message}`);
+        console.warn(`  ❌ Provider ${providerName} a échoué pour ${identifier}: ${error.message}`);
       }
     }
 
     if (errors.length > 0) {
-      console.debug(`  > Tous les providers ont échoué pour ${identifier}:`, errors);
+      console.debug(`  ❌ Tous les providers ont échoué pour ${identifier}:`, errors);
     }
 
     return null;
@@ -120,15 +122,16 @@ export class ProviderRouter implements DataProvider {
   async getSecurityDataForSecurity(
     security: PPSecurity,
     hintType?: string,
+    viewId?: string,
   ): Promise<SecurityDataResponse | null> {
     const assetClass = this.detectAssetClass(security, hintType);
     const providerOrder = this.routing[assetClass] || this.defaultProviders;
     const isin = security.isinOverride || security.isin;
 
-    console.log(`  > Classe d'actif détectée: ${assetClass}, providers: ${providerOrder.join(", ")}`);
+    console.log(`  🎯 Classe d'actif détectée: ${assetClass}, providers: ${providerOrder.join(", ")}`);
 
     if (!isin) {
-      console.warn(`  > Aucune ISIN trouvée pour ${security.name}, impossible de router.`);
+      console.warn(`  ❌ Aucune ISIN trouvée pour ${security.name}, impossible de router.`);
       return null;
     }
 
@@ -143,21 +146,21 @@ export class ProviderRouter implements DataProvider {
       }
 
       try {
-        const result = await provider.getSecurityData(isin);
+        const result = await provider.getSecurityData(isin, viewId);
         if (result && result.data && this.hasMeaningfulData(result, assetClass)) {
-          console.log(`  > Données récupérées via ${providerName} pour ${isin}`);
+          console.log(`  ✅ Données récupérées via ${providerName} pour ${isin}`);
           return result;
         } else if (result && result.data) {
-          console.debug(`  > ${providerName} a retourné des données vides pour ${isin}, essai du provider suivant...`);
+          console.debug(`  ⚠️ ${providerName} a retourné des données vides pour ${isin}, essai du provider suivant...`);
         }
       } catch (error: any) {
         errors.push(`${providerName}: ${error.message}`);
-        console.warn(`  > Provider ${providerName} a échoué pour ${isin}: ${error.message}`);
+        console.warn(`  ❌ Provider ${providerName} a échoué pour ${isin}: ${error.message}`);
       }
     }
 
     if (errors.length > 0) {
-      console.debug(`  > Tous les providers ont échoué pour ${isin}:`, errors);
+      console.debug(`  ❌ Tous les providers ont échoué pour ${isin}:`, errors);
     }
 
     return null;

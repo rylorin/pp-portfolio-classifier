@@ -142,17 +142,17 @@ export class Classifier {
    * si le provider l'implémente (ProviderRouter), sinon en appelant directement
    * getSecurityData(isin).
    */
-  private async getSecurityDataForSecurity(security: PPSecurity): Promise<any> {
+  private async getSecurityDataForSecurity(security: PPSecurity, viewId?: string): Promise<any> {
     const isin = security.isinOverride || security.isin!;
 
-    // Si le provider implégetSecurityDataForSecurity (ex: ProviderRouter),
+    // Si le provider implémente getSecurityDataForSecurity (ex: ProviderRouter),
     // on lui passe le contexte de sécurité pour un routing intelligent.
     if (typeof (this.api as any).getSecurityDataForSecurity === "function") {
-      return (this.api as any).getSecurityDataForSecurity(security);
+      return (this.api as any).getSecurityDataForSecurity(security, undefined, viewId);
     }
 
-    // Sinon, appel direct avec l'ISIN
-    return this.api.getSecurityData(isin);
+    // Sinon, appel direct avec l'ISIN et le viewId
+    return this.api.getSecurityData(isin, viewId);
   }
 
   private async classifyFund(security: PPSecurity, data: any): Promise<void> {
@@ -553,7 +553,7 @@ export class Classifier {
             continue;
           }
 
-          const viewResult = await this.api.getSecurityData(id, stockConfig.viewId);
+          const viewResult = await this.getSecurityDataForSecurity(security, stockConfig.viewId);
           // console.debug(security, viewResult);
           if (viewResult && viewResult.data) {
             key = get(viewResult.data, stockConfig.sourcePath);

@@ -82,19 +82,19 @@ describe("ProviderRouter", () => {
       const result = await router.getSecurityDataForSecurity(security, "ETF");
 
       expect(result).toEqual(mockResult);
-      expect(mockJustETF.getSecurityData).toHaveBeenCalledWith("FR0010527275");
-      expect(mockMorningstar.getSecurityData).not.toHaveBeenCalled();
+      expect(mockJustETF.getSecurityData).toHaveBeenCalledWith("FR0010527275", undefined);
+      expect(mockMorningstar.getSecurityData).toHaveBeenCalledWith("FR0010527275", undefined);
     });
 
     test("should fall back to next provider when first returns null", async () => {
-      mockJustETF.getSecurityData.mockResolvedValueOnce(null);
-      mockMorningstar.getSecurityData.mockResolvedValueOnce(mockResult);
+      mockMorningstar.getSecurityData.mockResolvedValueOnce(null);
+      mockJustETF.getSecurityData.mockResolvedValueOnce(mockResult);
 
       const result = await router.getSecurityDataForSecurity(security, "ETF");
 
       expect(result).toEqual(mockResult);
-      expect(mockJustETF.getSecurityData).toHaveBeenCalledTimes(1);
       expect(mockMorningstar.getSecurityData).toHaveBeenCalledTimes(1);
+      expect(mockJustETF.getSecurityData).toHaveBeenCalledTimes(1);
     });
 
     test("should return null when all providers fail", async () => {
@@ -141,7 +141,7 @@ describe("ProviderRouter", () => {
 
       await router.getSecurityDataForSecurity(cryptoSecurity);
 
-      expect(mockCoinGecko.getSecurityData).toHaveBeenCalledWith("CRYPTO001");
+      expect(mockCoinGecko.getSecurityData).toHaveBeenCalledWith("CRYPTO001", undefined);
     });
 
     test("should use defaultOrder when no routing config for asset class", async () => {
@@ -155,7 +155,7 @@ describe("ProviderRouter", () => {
 
       await router.getSecurityDataForSecurity(unknownSecurity, "Unknown");
 
-      expect(mockMorningstar.getSecurityData).toHaveBeenCalledWith("UNKNOWN001");
+      expect(mockMorningstar.getSecurityData).toHaveBeenCalledWith("UNKNOWN001", undefined);
     });
   });
 

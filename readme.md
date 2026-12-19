@@ -65,7 +65,8 @@ Available providers:
 
 | Provider | Asset Classes | Auth | Notes |
 |----------|--------------|------|-------|
-| **morningstar** | ETF, Fund, Stock | Optional (username/password) | Original provider. Free token scraping stopped working 2026-05-30. Requires a paid subscription for full API access. |
+| **boursorama** | ETF, Fund | None | Web scraping of boursorama.com. Good for European ETFs with detailed composition, geographic and sector breakdowns. No API key required, but HTML scraping is fragile. |
+| **extraetf** | ETF, Fund | None | Web scraping of extraETF.com. Excellent alternative for European ETFs with detailed geographic/sector breakdowns and top holdings. No API key required, but HTML scraping is fragile. |
 | **justetf** | ETF, Fund | None | Web scraping of justetf.com. Best free alternative for European ETFs. No API key required, but HTML scraping is fragile. |
 | **yahoo** | Stock, ETF | None | Yahoo Finance endpoints. Good for stocks (sector, industry, country). |
 | **coingecko** | Crypto | None | CoinGecko API. For cryptocurrencies only. |

@@ -33,11 +33,11 @@ export class YahooProvider implements DataProvider {
       // Yahoo utilise le ticker symbol, pas l'ISIN directement.
       const ticker = await this.resolveTicker(identifier);
       if (!ticker) {
-        console.warn(`  > Yahoo: aucun ticker trouvé pour ${identifier}`);
+        console.warn(`  ⚠️ Yahoo: aucun ticker trouvé pour ${identifier}`);
         return null;
       }
 
-      console.log(`  > Yahoo: fetching data for ${ticker}`);
+      console.log(`  🔍 Yahoo: fetching data for ${ticker}`);
 
       // Appel 1: quote() pour obtenir le quoteType (EQUITY, ETF, etc.)
       const quoteResult: any = await this.yf.quote(ticker);
@@ -49,7 +49,7 @@ export class YahooProvider implements DataProvider {
       });
 
       if (!quoteResult && !summaryResult) {
-        console.warn(`  > Yahoo: pas de résultat pour ${ticker}`);
+        console.warn(`  ⚠️ Yahoo: pas de résultat pour ${ticker}`);
         return null;
       }
 
@@ -88,7 +88,7 @@ export class YahooProvider implements DataProvider {
         provider: "yahoo",
       };
     } catch (error: any) {
-      console.warn(`  Warning: Yahoo provider failed for ${identifier}: ${error.message}`);
+      console.error(`  ❌ Yahoo provider failed for ${identifier}: ${error.message}`);
       return null;
     }
   }

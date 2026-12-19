@@ -53,7 +53,7 @@ export interface DataProvider {
    * (Optionnel) Récupère les données avec contexte de sécurité pour un routing intelligent.
    * Le ProviderRouter l'implémente pour choisir le provider selon la classe d'actif.
    */
-  getSecurityDataForSecurity?(security: PPSecurity, hintType?: string): Promise<SecurityDataResponse | null>;
+  getSecurityDataForSecurity?(security: PPSecurity, hintType?: string, viewId?: string): Promise<SecurityDataResponse | null>;
   /** (Optionnel) Récupère des données complémentaires SAL pour une action */
   getSalData?(secid: string, endpoint: string): Promise<any>;
 }

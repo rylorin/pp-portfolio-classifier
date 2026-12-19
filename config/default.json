@@ -9,19 +9,20 @@
   },
   "provider": "auto",
   "routing": {
-    "ETF": ["justetf", "morningstar"],
-    "Fund": ["morningstar", "justetf"],
-    "Stock": ["yahoo", "morningstar"],
+    "ETF": ["morningstar", "boursorama", "justetf", "extraetf"],
+    "Fund": ["morningstar", "boursorama"],
+    "Stock": ["boursorama", "yahoo"],
     "Crypto": ["coingecko"],
-    "Unknown": ["morningstar", "justetf", "yahoo", "coingecko"]
+    "Unknown": ["boursorama", "morningstar", "justetf", "yahoo", "coingecko", "extraetf"]
   },
   "providers": {
-    "defaultOrder": ["morningstar", "justetf", "yahoo", "coingecko"],
-    "morningstar": {
-      "domain": "de",
-      "baseUrl": "https://www.emea-api.morningstar.com/ecint/v1",
-      "salBaseUrl": "https://www.emea-api.morningstar.com/sal/sal-service",
-      "viewId": "ITsnapshot"
+    "defaultOrder": ["boursorama", "morningstar", "justetf", "yahoo", "coingecko", "extraetf"],
+    "boursorama": {
+      "baseUrl": "https://www.boursorama.com"
+    },
+    "extraetf": {
+      "baseUrl": "https://extraetf.com",
+      "language": "fr"
     },
     "justetf": {
       "baseUrl": "https://www.justetf.com",
@@ -32,6 +33,12 @@
     },
     "coingecko": {
       "baseUrl": "https://api.coingecko.com/api/v3"
+    },
+    "morningstar": {
+      "domain": "de",
+      "baseUrl": "https://www.emea-api.morningstar.com/ecint/v1",
+      "salBaseUrl": "https://www.emea-api.morningstar.com/sal/sal-service",
+      "viewId": "ITsnapshot"
     }
   },
   "mappings": {

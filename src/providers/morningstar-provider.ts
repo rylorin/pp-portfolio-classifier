@@ -41,7 +41,7 @@ export class MorningstarProvider implements DataProvider {
   private async getBearerToken(): Promise<string> {
     if (this.bearerToken) return this.bearerToken;
 
-    console.log("Fetching Morningstar Bearer Token...");
+    console.log("🔑 Fetching Morningstar Bearer Token...");
     const url = `https://www.morningstar.${this.domain}/Common/funds/snapshot/PortfolioSAL.aspx`;
 
     try {
@@ -56,7 +56,7 @@ export class MorningstarProvider implements DataProvider {
         throw new Error("Token regex failed");
       }
     } catch (error) {
-      console.error("Failed to get Bearer Token", error);
+      console.error("❌ Failed to get Bearer Token", error);
       throw error;
     }
   }
@@ -64,7 +64,7 @@ export class MorningstarProvider implements DataProvider {
   private async getBearerTokenWithCredentials(username: string, password: string): Promise<string> {
     if (this.bearerToken) return this.bearerToken;
 
-    console.log("Fetching Morningstar Bearer Token with credentials...");
+    console.log("🔑 Fetching Morningstar Bearer Token with credentials...");
     const authString = Buffer.from(`${username}:${password}`).toString("base64");
     const url = "https://www.us-api.morningstar.com/token/oauth";
     const headers = {
@@ -82,7 +82,7 @@ export class MorningstarProvider implements DataProvider {
       }
     } catch (error: any) {
       console.error(
-        "Failed to get Bearer Token with credentials",
+        "❌ Failed to get Bearer Token with credentials",
         error.isAxiosError ? error.response.data.error_message : error,
       );
       throw error;
@@ -118,7 +118,7 @@ export class MorningstarProvider implements DataProvider {
               `Morningstar API error #${xmlData.WebServiceException.StatusCode}: ${xmlData.WebServiceException.StatusMessage}`,
             );
           } else {
-            console.log("Morningstar API returned HTML instead of JSON. Trying fallback...");
+            console.log("⚠️ Morningstar API returned HTML instead of JSON. Trying fallback...");
             return this.findSecidFromWebsite(isin);
           }
         } else {
@@ -131,14 +131,14 @@ export class MorningstarProvider implements DataProvider {
           };
         }
       }
-      console.log(`  > ecint API returned empty for ${isin}, trying website search fallback...`);
+      console.log(`  ⚠️ ecint API returned empty for ${isin}, trying website search fallback...`);
       return this.findSecidFromWebsite(isin);
     } catch (error) {
       if ((error as AxiosError).response?.status === 401) {
-        console.log(`  > ecint API failed for ${isin}, trying website search fallback...`);
+        console.log(`  ⚠️ ecint API failed for ${isin}, trying website search fallback...`);
         return this.findSecidFromWebsite(isin);
       }
-      console.warn(`  Warning: Could not fetch data for ${isin} from ecint API. Error: ${(error as Error).message}`);
+      console.warn(`  ⚠️ Could not fetch data for ${isin} from ecint API. Error: ${(error as Error).message}`);
       return null;
     }
   }
@@ -164,7 +164,7 @@ export class MorningstarProvider implements DataProvider {
       const response = await axios.get(url, { params, headers });
       return response.data;
     } catch (_error) {
-      console.warn(`  Warning: Could not fetch SAL data for secid ${secid} from endpoint ${endpoint}.`);
+      console.warn(`  ⚠️ Could not fetch SAL data for secid ${secid} from endpoint ${endpoint}.`);
       console.debug(url, params);
       return null;
     }
@@ -184,13 +184,13 @@ export class MorningstarProvider implements DataProvider {
         const type = universe === "EQ" ? "Stock" : "Unknown";
 
         if (type === "Stock") {
-          console.log(`  > Found secid '${secid}' for stock ${isin} via fallback.`);
+          console.log(`  ✅ Found secid '${secid}' for stock ${isin} via fallback.`);
           return { type: "Stock", data: {}, secid: secid, provider: "morningstar" };
         }
       }
       return null;
     } catch (_error) {
-      console.warn(`  Warning: Fallback search for ${isin} failed.`);
+      console.warn(`  ❌ Fallback search for ${isin} failed.`);
       return null;
     }
   }

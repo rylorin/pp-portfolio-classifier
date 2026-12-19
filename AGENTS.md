@@ -36,6 +36,8 @@ Le projet supporte **plusieurs providers de données** derrière une interface c
 | `src/providers/provider-router.ts` | `ProviderRouter` — enregistre les providers, fait le routing par classe d'actif, gère le failover |
 | `src/providers/morningstar-provider.ts` | Morningstar (API écint + SAL + fallback web) |
 | `src/providers/justetf-provider.ts` | JustETF (scraping HTML, ETF/fonds européens) |
+| `src/providers/extraetf-provider.ts` | ExtraETF (scraping HTML, ETF européens) |
+| `src/providers/boursorama-provider.ts` | Boursorama (scraping HTML, ETF/fonds européens, composition détaillée) |
 | `src/providers/yahoo-provider.ts` | Yahoo Finance (actions, ETF, secteur/pays) |
 | `src/providers/coingecko-provider.ts` | CoinGecko (cryptomonnaies uniquement) |
 | `src/classifier.ts` | Moteur de classification (agnostique du provider) |
@@ -58,16 +60,22 @@ Configuré dans `config/default.json` sous la clé `routing` :
 ```json
 {
   "routing": {
-    "ETF": ["justetf", "morningstar"],
-    "Fund": ["morningstar", "justetf"],
+    "ETF": ["boursorama", "extraetf", "justetf", "morningstar"],
+    "Fund": ["boursorama", "morningstar", "extraetf", "justetf"],
     "Stock": ["yahoo", "morningstar"],
     "Crypto": ["coingecko"],
-    "Unknown": ["morningstar", "justetf", "yahoo", "coingecko"]
+    "Unknown": ["boursorama", "extraetf", "morningstar", "justetf", "yahoo", "coingecko"]
   },
   "providers": {
-    "defaultOrder": ["morningstar", "justetf", "yahoo", "coingecko"]
-  }
-}
+    "defaultOrder": ["boursorama", "extraetf", "morningstar", "justetf", "yahoo", "coingecko"],
+    "boursorama": {
+      "baseUrl": "https://www.boursorama.com"
+    },
+    "extraetf": {
+      "baseUrl": "https://extraetf.com",
+      "language": "fr"
+    },
+    "morningstar": {
 ```
 
 La classe d'actif est détectée automatiquement par `ProviderRouter.detectAssetClass()` à partir du nom de la sécurité (mots-clés : `etf`, `tracker`, `fonds`, `fund`, `crypto`, `bitcoin`, etc.).

@@ -49,7 +49,7 @@ export class ExtraETFProvider implements DataProvider {
   async getSecurityData(isin: string, _viewId?: string): Promise<SecurityDataResponse | null> {
     try {
       const profileUrl = `${this.baseUrl}/${this.language}/etf-profile/${isin}?tab=components`;
-      console.log(`  > ExtraETF: fetching ${profileUrl}`);
+      console.log(`  🔍 ExtraETF: fetching ${profileUrl}`);
 
       const response = await axios.get(profileUrl, {
         headers: {
@@ -63,10 +63,13 @@ export class ExtraETFProvider implements DataProvider {
       const html = response.data;
       const $ = load(html);
 
-      // Vérifier que la page est bien une page ETF
       const pageTitle = $("title").text() || "";
+
+      console.debug(`  > ExtraETF: HTML length=${html.length}, title="${pageTitle}"`);
+
+      // Vérifier que la page est bien une page ETF
       if (pageTitle.includes("Error") || pageTitle.includes("Not Found") || html.length < 1000) {
-        console.warn(`  > ExtraETF: page non trouvée pour ${isin}`);
+        console.warn(`  ❌ ExtraETF: page non trouvée pour ${isin}`);
         return null;
       }
 
@@ -78,25 +81,47 @@ export class ExtraETFProvider implements DataProvider {
 
       // 2. Extraire les données du bloc frontend-state (JSON embarqué)
       const stateData = this.extractFrontendState(html);
-      if (stateData) {
-        // Allocation d'actifs
-        if (stateData.assetAllocation) {
-          if (!data.Portfolios) data.Portfolios = [{}];
-          data.Portfolios[0]!.AssetAllocations = stateData.assetAllocation;
-        }
-        // Répartition géographique (pays)
-        if (stateData.countryExposure) {
-          if (!data.Portfolios) data.Portfolios = [{}];
-          data.Portfolios[0]!.CountryExposure = stateData.countryExposure;
-        }
-        // Répartition sectorielle
-        if (stateData.sectorBreakdown) {
-          if (!data.Portfolios) data.Portfolios = [{}];
-          data.Portfolios[0]!.GlobalStockSectorBreakdown = stateData.sectorBreakdown;
+      console.debug(`  > ExtraETF: stateData=${stateData ? JSON.stringify(stateData).substring(0, 200) : 'null'}`);
+
+      // 3. Fallback : extraire par regex sur le HTML si le JSON ne donne pas assez
+      const htmlData = this.extractFromHtmlRegex(html);
+      console.debug(`  > ExtraETF: htmlData=${htmlData ? JSON.stringify(htmlData).substring(0, 200) : 'null'}`);
+
+      // Fusionner : priorité au frontend-state, compléter avec le HTML regex
+      if (!data.Portfolios) data.Portfolios = [{}];
+      const p = data.Portfolios[0]!;
+
+      // Asset allocation (priorité frontend-state, compléter avec HTML)
+      const assetAlloc: Array<{ Type: string; Value: number; SalePosition?: string }> = [];
+      if (stateData?.assetAllocation) assetAlloc.push(...stateData.assetAllocation);
+      if (htmlData?.assetAllocation) {
+        for (const h of htmlData.assetAllocation) {
+          if (!assetAlloc.find(a => a.Type === h.Type)) assetAlloc.push(h);
         }
       }
+      if (assetAlloc.length > 0) p.AssetAllocations = assetAlloc;
 
-      // 3. Holdings (top 10) depuis le HTML
+      // Country exposure (priorité frontend-state, compléter avec HTML)
+      const countryExposure: Array<{ Type: string; Value: number; SalePosition?: string }> = [];
+      if (stateData?.countryExposure) countryExposure.push(...stateData.countryExposure);
+      if (htmlData?.countryExposure) {
+        for (const h of htmlData.countryExposure) {
+          if (!countryExposure.find(c => c.Type === h.Type)) countryExposure.push(h);
+        }
+      }
+      if (countryExposure.length > 0) p.CountryExposure = countryExposure;
+
+      // Sector breakdown (priorité frontend-state, compléter avec HTML)
+      const sectorBreakdown: Array<{ Type: string; Value: number; SalePosition?: string }> = [];
+      if (stateData?.sectorBreakdown) sectorBreakdown.push(...stateData.sectorBreakdown);
+      if (htmlData?.sectorBreakdown) {
+        for (const h of htmlData.sectorBreakdown) {
+          if (!sectorBreakdown.find(s => s.Type === h.Type)) sectorBreakdown.push(h);
+        }
+      }
+      if (sectorBreakdown.length > 0) p.GlobalStockSectorBreakdown = sectorBreakdown;
+
+      // 4. Holdings (top 10) depuis le HTML
       const holdings = this.extractHoldings($);
       if (holdings.length > 0) {
         if (!data.Portfolios) data.Portfolios = [{}];
@@ -118,7 +143,7 @@ export class ExtraETFProvider implements DataProvider {
         provider: "extraetf",
       };
     } catch (error: any) {
-      console.warn(`  Warning: ExtraETF provider failed for ${isin}: ${error.message}`);
+      console.error(`  ❌ ExtraETF provider failed for ${isin}: ${error.message}`);
       return null;
     }
   }
@@ -213,6 +238,72 @@ export class ExtraETFProvider implements DataProvider {
       "Arabie saoudite", "Émirats arabes unis", "Qatar", "Koweït",
     ];
     return countryNames.includes(name);
+  }
+
+  /* ── Extraction par regex sur le HTML (fallback quand frontend-state est incomplet) ── */
+
+  private extractFromHtmlRegex(html: string): {
+    assetAllocation?: Array<{ Type: string; Value: number; SalePosition?: string }>;
+    countryExposure?: Array<{ Type: string; Value: number; SalePosition?: string }>;
+    sectorBreakdown?: Array<{ Type: string; Value: number; SalePosition?: string }>;
+  } {
+    const assetAllocation: Array<{ Type: string; Value: number; SalePosition?: string }> = [];
+    const countryExposure: Array<{ Type: string; Value: number; SalePosition?: string }> = [];
+    const sectorBreakdown: Array<{ Type: string; Value: number; SalePosition?: string }> = [];
+
+    const allRegex = /"name":"([^\"]{3,40})","value":([\d.]+)/gi;
+    let match;
+    const seen = new Set<string>();
+
+    while ((match = allRegex.exec(html)) !== null) {
+      const name = match[1];
+      const pct = parseFloat(match[2]);
+
+      if (!name || pct <= 0 || seen.has(name)) continue;
+      seen.add(name);
+
+      // Allocation d'actifs
+      if (
+        name === "Actions" ||
+        name === "Obligations" ||
+        name === "Trésorerie" ||
+        name === "Privilégiées" ||
+        name === "Convertibles" ||
+        name === "Autre"
+      ) {
+        assetAllocation.push({ Type: name, Value: pct, SalePosition: "N" });
+      }
+      // Marchés développés / émergents (à ignorer)
+      else if (name === "Developed Markets" || name === "Emerging Markets") {
+        // Ignorer
+      }
+      // Secteurs
+      else if (
+        name === "Technologie" ||
+        name === "Services financiers" ||
+        name === "Industrie" ||
+        name === "Santé" ||
+        name === "Biens de consommation cycliques" ||
+        name === "Biens de consommation non cycliques" ||
+        name === "Services de communication" ||
+        name === "Énergie" ||
+        name === "Matériaux de base" ||
+        name === "Immobilier" ||
+        name === "Services aux collectivités"
+      ) {
+        sectorBreakdown.push({ Type: name, Value: pct, SalePosition: "N" });
+      }
+      // Pays
+      else if (this.isCountryName(name)) {
+        countryExposure.push({ Type: name, Value: pct, SalePosition: "N" });
+      }
+    }
+
+    return {
+      assetAllocation: assetAllocation.length > 0 ? assetAllocation : undefined,
+      countryExposure: countryExposure.length > 0 ? countryExposure : undefined,
+      sectorBreakdown: sectorBreakdown.length > 0 ? sectorBreakdown : undefined,
+    };
   }
 
   /* ── Holdings extraction ──────────────────────────────────────── */

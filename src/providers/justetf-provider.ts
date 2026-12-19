@@ -51,7 +51,7 @@ export class JustETFProvider implements DataProvider {
   async getSecurityData(isin: string, _viewId?: string): Promise<SecurityDataResponse | null> {
     try {
       const profileUrl = `${this.baseUrl}/${this.language}/etf-profile.html?isin=${isin}`;
-      console.log(`  > JustETF: fetching ${profileUrl}`);
+      console.log(`  🔍 JustETF: fetching ${profileUrl}`);
 
       const response = await axios.get(profileUrl, {
         headers: {
@@ -67,7 +67,7 @@ export class JustETFProvider implements DataProvider {
       // Vérifier que la page est bien une page ETF (pas une page d'erreur)
       const pageTitle = $("title").text() || "";
       if (pageTitle.includes("Error") || pageTitle.includes("Not Found") || response.data.length < 1000) {
-        console.warn(`  > JustETF: page non trouvée pour ${isin}`);
+        console.warn(`  ❌ JustETF: page non trouvée pour ${isin}`);
         return null;
       }
 
@@ -129,7 +129,7 @@ export class JustETFProvider implements DataProvider {
         provider: "justetf",
       };
     } catch (error: any) {
-      console.warn(`  Warning: JustETF provider failed for ${isin}: ${error.message}`);
+      console.error(`  ❌ JustETF provider failed for ${isin}: ${error.message}`);
       return null;
     }
   }
