@@ -6,6 +6,8 @@ import { ExtraETFProvider } from "./extraetf-provider";
 import { BoursoramaProvider } from "./boursorama-provider";
 import { YahooProvider } from "./yahoo-provider";
 import { CoinGeckoProvider } from "./coingecko-provider";
+import { LegacyProvider } from "./legacy-provider";
+import { RateLimiter } from "./rate-limiter";
 import { PPSecurity } from "../types";
 
 /**
@@ -19,8 +21,12 @@ export class ProviderRouter implements DataProvider {
   private providers: Map<string, DataProvider> = new Map();
   private routing: Record<string, string[]> = {};
   private defaultProviders: string[] = [];
+  private rateLimiter!: RateLimiter;
 
   constructor() {
+    // Charger la config de rate limiting
+    this.loadRateLimitConfig();
+
     // Enregistrer tous les providers disponibles
     this.register(new MorningstarProvider());
     this.register(new JustETFProvider());
@@ -28,9 +34,39 @@ export class ProviderRouter implements DataProvider {
     this.register(new BoursoramaProvider());
     this.register(new YahooProvider());
     this.register(new CoinGeckoProvider());
+    this.register(new LegacyProvider());
+
+    // Partager le rate limiter avec tous les providers
+    MorningstarProvider.setRateLimiter(this.rateLimiter);
+    JustETFProvider.setRateLimiter(this.rateLimiter);
+    ExtraETFProvider.setRateLimiter(this.rateLimiter);
+    BoursoramaProvider.setRateLimiter(this.rateLimiter);
+    YahooProvider.setRateLimiter(this.rateLimiter);
+    CoinGeckoProvider.setRateLimiter(this.rateLimiter);
+    LegacyProvider.setRateLimiter(this.rateLimiter);
 
     // Charger la configuration de routing
     this.loadRoutingConfig();
+  }
+
+  private loadRateLimitConfig(): void {
+    try {
+      const rateLimitConfig = config.get("providers.rateLimit") as {
+        maxCalls: number;
+        windowMs: number;
+      } | undefined;
+      if (rateLimitConfig) {
+        this.rateLimiter = new RateLimiter(
+          rateLimitConfig.maxCalls,
+          rateLimitConfig.windowMs,
+        );
+      } else {
+        // Valeur par défaut : 5 appels par minute
+        this.rateLimiter = new RateLimiter(5, 60000);
+      }
+    } catch (_e) {
+      this.rateLimiter = new RateLimiter(5, 60000);
+    }
   }
 
   getProviderName(): string {

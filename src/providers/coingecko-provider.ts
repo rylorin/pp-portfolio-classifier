@@ -1,5 +1,6 @@
 import axios from "axios";
 import { DataProvider, NormalizedSecurityData, SecurityDataResponse } from "./data-provider";
+import { RateLimiter } from "./rate-limiter";
 import { PPSecurity } from "../types";
 
 /**
@@ -10,12 +11,19 @@ import { PPSecurity } from "../types";
  *
  * Les cryptos sont classées en "Crypto" avec peu de données de breakdown
  * (pas de région/secteur au sens PP).
+ *
+ * Le rate-limiter est appliqué avant chaque appel pour éviter d'être blacklisté.
  */
 export class CoinGeckoProvider implements DataProvider {
   private baseUrl: string;
+  private static rateLimiter: RateLimiter;
 
   constructor() {
     this.baseUrl = "https://api.coingecko.com/api/v3";
+  }
+
+  static setRateLimiter(rateLimiter: RateLimiter): void {
+    CoinGeckoProvider.rateLimiter = rateLimiter;
   }
 
   getProviderName(): string {
@@ -40,6 +48,7 @@ export class CoinGeckoProvider implements DataProvider {
 
       console.log(`  🔍 CoinGecko: fetching ${coinId}`);
 
+      await CoinGeckoProvider.rateLimiter!.acquire("coingecko");
       const response = await axios.get(`${this.baseUrl}/coins/${coinId}`, {
         params: { localization: "false", tickers: "false", market_data: "false", community_data: "false", developer_data: "false", sparkline: "false" },
         timeout: 15000,
@@ -75,6 +84,7 @@ export class CoinGeckoProvider implements DataProvider {
     if (/^[a-z0-9\-]+$/.test(query) && query.length > 2) {
       // Vérifier rapidement que c'est un id valide
       try {
+        await CoinGeckoProvider.rateLimiter!.acquire("coingecko");
         const response = await axios.get(`${this.baseUrl}/coins/${query}`, {
           params: { localization: "false", market_data: "false" },
           timeout: 5000,
@@ -87,6 +97,7 @@ export class CoinGeckoProvider implements DataProvider {
 
     // Recherche via l'endpoint search
     try {
+      await CoinGeckoProvider.rateLimiter!.acquire("coingecko");
       const response = await axios.get(`${this.baseUrl}/search`, {
         params: { query },
         timeout: 10000,

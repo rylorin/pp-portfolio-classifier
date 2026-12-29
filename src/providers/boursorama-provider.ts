@@ -1,6 +1,7 @@
 import axios from "axios";
 import { load, CheerioAPI } from "cheerio";
 import { DataProvider, NormalizedSecurityData, SecurityDataResponse } from "./data-provider";
+import { RateLimiter } from "./rate-limiter";
 import { PPSecurity } from "../types";
 
 /**
@@ -23,9 +24,12 @@ import { PPSecurity } from "../types";
  * ⚠️ Boursorama utilise des codes internes (ex: 1rAIWDA) plutôt que l'ISIN
  * dans ses URLs. Ce provider tente de résoudre le code Boursorama à partir
  * de l'ISIN via la recherche du site, puis récupère la page de composition.
+ *
+ * Le rate-limiter est appliqué avant chaque appel pour éviter d'être blacklisté.
  */
 export class BoursoramaProvider implements DataProvider {
   private baseUrl: string;
+  private static rateLimiter: RateLimiter;
 
   constructor() {
     let cfg: Record<string, any> = {};
@@ -38,6 +42,10 @@ export class BoursoramaProvider implements DataProvider {
       // Ignorer les erreurs de parsing, utiliser les valeurs par défaut
     }
     this.baseUrl = (cfg.baseUrl as string) || "https://www.boursorama.com";
+  }
+
+  static setRateLimiter(rateLimiter: RateLimiter): void {
+    BoursoramaProvider.rateLimiter = rateLimiter;
   }
 
   getProviderName(): string {
@@ -53,7 +61,7 @@ export class BoursoramaProvider implements DataProvider {
       // 1. Trouver le code Boursorama à partir de l'ISIN
       const boursoramaCode = await this.resolveBoursoramaCode(isin);
       if (!boursoramaCode) {
-        console.warn(`  > Boursorama: aucun code trouvé pour ${isin}`);
+        console.warn(`  ❌ Boursorama: aucun code trouvé pour ${isin}`);
         return null;
       }
 
@@ -61,6 +69,7 @@ export class BoursoramaProvider implements DataProvider {
 
       // 2. Récupérer la page de composition
       const profileUrl = `${this.baseUrl}/bourse/trackers/cours/composition/${boursoramaCode}/`;
+      await BoursoramaProvider.rateLimiter!.acquire("boursorama");
       const response = await axios.get(profileUrl, {
         headers: {
           "user-agent":
@@ -83,7 +92,7 @@ export class BoursoramaProvider implements DataProvider {
       const data: NormalizedSecurityData = {};
 
       // 3. Nom de l'ETF
-      const name = this.extractText($, "h1, .c-instrument__name, [data-test='etf-name']");
+      const name = this.extractText($, "h1, .etf-name, [data-test='etf-name']");
       if (name) data.Name = name;
 
       // 4. Extraire les données des graphiques amChartData (JSON embarqué)
@@ -139,6 +148,7 @@ export class BoursoramaProvider implements DataProvider {
     try {
       // Rechercher l'ETF sur Boursorama par ISIN
       const searchUrl = `${this.baseUrl}/recherche/?query=${encodeURIComponent(isin)}`;
+      await BoursoramaProvider.rateLimiter!.acquire("boursorama");
       const response = await axios.get(searchUrl, {
         headers: {
           "user-agent":
@@ -244,18 +254,22 @@ export class BoursoramaProvider implements DataProvider {
 
             if (!name || typeof value !== "number" || value <= 0) continue;
 
-            // Allocation d'actifs (Actions, Obligations, Liquidités, etc.)
-            if (
-              name === "Actions" ||
-              name === "Obligations" ||
-              name === "Trésorerie" ||
-              name === "Liquidités" ||
-              name === "Privilégiées" ||
-              name === "Convertibles" ||
-              name === "Autre"
-            ) {
-              if (!chartData.assetAllocation) chartData.assetAllocation = [];
-              chartData.assetAllocation.push({ Type: name, Value: value, SalePosition: "N" });
+            console.debug(`  > Boursorama: chartId=${chartId}, name="${name}", value=${value}`);
+
+            // Allocation d'actifs (id: "portfolio")
+            if (chartId === "portfolio") {
+              if (
+                name === "Actions" ||
+                name === "Obligations" ||
+                name === "Trésorerie" ||
+                name === "Liquidités" ||
+                name === "Privilégiées" ||
+                name === "Convertibles" ||
+                name === "Autre"
+              ) {
+                if (!chartData.assetAllocation) chartData.assetAllocation = [];
+                chartData.assetAllocation.push({ Type: name, Value: value, SalePosition: "N" });
+              }
             }
             // Répartition géographique (pays)
             else if (this.isCountryName(name)) {
@@ -303,7 +317,7 @@ export class BoursoramaProvider implements DataProvider {
       "Technologie", "Finance", "Services financiers", "Industrie", "Produits industriels",
       "Santé", "Biens de consommation cycliques", "Biens de consommation non cycliques",
       "Services de communication", "Énergie", "Matériaux de base", "Immobilier",
-      "Services aux collectivités", "Utilities",
+      "Services aux collectivités",
     ];
     return sectorNames.includes(name);
   }
@@ -313,40 +327,30 @@ export class BoursoramaProvider implements DataProvider {
   private extractHoldings($: CheerioAPI): Array<{ SecurityName: string; Weighting: number }> {
     const result: Array<{ SecurityName: string; Weighting: number }> = [];
 
-    // Chercher le tableau des holdings (top 10)
-    const tables = $("table.c-table");
-    for (let i = 0; i < tables.length; i++) {
-      const tableText = $(tables[i]).text();
-      if (!tableText.includes("Apple") && !tableText.includes("Microsoft") && !tableText.includes("NVIDIA")) {
-        continue;
-      }
+    const holdingsSection = $("app-top-holdings");
+    if (holdingsSection.length === 0) return result;
 
-      const rows = $(tables[i]).find("tbody tr");
-      rows.each((_idx, rowEl) => {
-        const rowText = $(rowEl).text().trim();
+    const rows = holdingsSection.find("tbody tr");
+    rows.each((_idx, rowEl) => {
+      const rowText = $(rowEl).text().trim();
 
-        // Extraire le nom de l'entreprise (première cellule)
-        const cells = $(rowEl).find("td");
-        if (cells.length < 2) return;
+      // Extraire le nom de l'entreprise (dans un lien /fr/stock-profile/...)
+      const nameMatch = rowText.match(/^(\d+)\s+([A-Za-z0-9À-ÿ\s\.\-&()]+?)\s+/);
+      if (!nameMatch) return;
 
-        const nameCell = $(cells[0]).text().trim();
-        if (!nameCell || nameCell.length < 2) return;
+      const name = nameMatch[2].trim();
+      if (!name || name.length < 2) return;
 
-        // Extraire le poids depuis data-gauge-current-step
-        const gaugeEl = $(rowEl).find("[data-gauge-current-step]");
-        if (gaugeEl.length === 0) return;
+      // Extraire le poids (dernier pourcentage dans la ligne)
+      const pctMatches = rowText.match(/(\d+[,.]\d+)\s*%/g);
+      if (!pctMatches || pctMatches.length === 0) return;
 
-        const currentStep = gaugeEl.attr("data-gauge-current-step");
-        if (!currentStep) return;
+      const lastPct = pctMatches[pctMatches.length - 1];
+      const pct = parseFloat(lastPct.replace(",", "."));
+      if (Number.isNaN(pct) || pct <= 0) return;
 
-        const pct = parseFloat(currentStep);
-        if (Number.isNaN(pct) || pct <= 0) return;
-
-        result.push({ SecurityName: nameCell, Weighting: pct });
-      });
-
-      if (result.length > 0) break;
-    }
+      result.push({ SecurityName: name, Weighting: pct });
+    });
 
     return result;
   }
@@ -357,4 +361,5 @@ export class BoursoramaProvider implements DataProvider {
     const el = $(selector).first();
     return el ? el.text().trim() : "";
   }
+
 }

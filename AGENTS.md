@@ -328,11 +328,35 @@ Le format supporté est l'XML **non chiffré, sans IDs** de Portfolio Performanc
 
 ---
 
-## 11. Checklist avant une PR
+## 11. Rate limiting (anti-blocage)
+
+Pour éviter d'être blacklisté par les sites de données (notamment JustETF et ExtraETF), chaque provider utilise un `RateLimiter` qui limite le nombre d'appels par unité de temps.
+
+### Configuration (`config/default.json` ou `config/local.json`)
+
+```json
+{
+  "providers": {
+    "rateLimit": {
+      "maxCalls": 5,
+      "windowMs": 60000
+    }
+  }
+}
+```
+
+- `maxCalls` : nombre maximum d'appels par fenêtre de temps (défaut: 5)
+- `windowMs` : durée de la fenêtre en millisecondes (défaut: 60000 = 1 minute)
+
+Le `ProviderRouter` initialise un `RateLimiter` unique partagé par tous les providers. Chaque appel HTTP (`axios.get`) est précédé d'un `await rateLimiter.acquire(providerName)` qui attend si nécessaire avant d'effectuer la requête.
+
+---
+
+## 12. Checklist avant une PR
 
 - [ ] `npx tsc --noEmit` passe sans erreur
 - [ ] `npm run lint` passe (prettier + eslint)
-- [ ] `npm test` : tous les tests passent (44/44)
+- [ ] `npm test` : tous les tests passent
 - [ ] Si nouveau provider : tests unitaires ET/OU d'intégration ajoutés
 - [ ] Si modification du classifier : vérifier que les tests existants passent encore
 - [ ] Documentation mise à jour si nécessaire (`readme.md`, ce fichier)

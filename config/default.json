@@ -9,11 +9,11 @@
   },
   "provider": "auto",
   "routing": {
-    "ETF": ["morningstar", "boursorama", "justetf", "extraetf"],
-    "Fund": ["morningstar", "boursorama"],
-    "Stock": ["boursorama", "yahoo"],
+    "ETF": ["morningstar", "boursorama", "justetf", "extraetf", "legacy"],
+    "Fund": ["morningstar", "boursorama", "legacy"],
+    "Stock": ["boursorama", "yahoo", "legacy"],
     "Crypto": ["coingecko"],
-    "Unknown": ["boursorama", "morningstar", "justetf", "yahoo", "coingecko", "extraetf"]
+    "Unknown": ["boursorama", "morningstar", "justetf", "yahoo", "coingecko", "extraetf", "legacy"]
   },
   "providers": {
     "defaultOrder": ["boursorama", "morningstar", "justetf", "yahoo", "coingecko", "extraetf"],
@@ -39,6 +39,12 @@
       "baseUrl": "https://www.emea-api.morningstar.com/ecint/v1",
       "salBaseUrl": "https://www.emea-api.morningstar.com/sal/sal-service",
       "viewId": "ITsnapshot"
+    },
+    "legacy": {
+      "baseUrl": "https://api-global.morningstar.com/sal-service",
+      "authToken": "",
+      "isin2secid": {},
+      "isin2secidFile": null
     }
   },
   "mappings": {

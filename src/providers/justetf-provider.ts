@@ -1,6 +1,7 @@
 import axios from "axios";
 import { load, CheerioAPI } from "cheerio";
 import { DataProvider, NormalizedSecurityData, SecurityDataResponse } from "./data-provider";
+import { RateLimiter } from "./rate-limiter";
 import { PPSecurity } from "../types";
 
 /**
@@ -24,6 +25,7 @@ import { PPSecurity } from "../types";
 export class JustETFProvider implements DataProvider {
   private baseUrl: string;
   private language: string;
+  private static rateLimiter: RateLimiter;
 
   constructor() {
     let cfg: Record<string, any> = {};
@@ -37,6 +39,10 @@ export class JustETFProvider implements DataProvider {
     }
     this.baseUrl = (cfg.baseUrl as string) || "https://www.justetf.com";
     this.language = (cfg.language as string) || "fr";
+  }
+
+  static setRateLimiter(rateLimiter: RateLimiter): void {
+    JustETFProvider.rateLimiter = rateLimiter;
   }
 
   getProviderName(): string {
@@ -53,6 +59,7 @@ export class JustETFProvider implements DataProvider {
       const profileUrl = `${this.baseUrl}/${this.language}/etf-profile.html?isin=${isin}`;
       console.log(`  🔍 JustETF: fetching ${profileUrl}`);
 
+      await JustETFProvider.rateLimiter!.acquire("justetf");
       const response = await axios.get(profileUrl, {
         headers: {
           "user-agent":
@@ -62,11 +69,12 @@ export class JustETFProvider implements DataProvider {
         timeout: 15000,
       });
 
-      const $ = load(response.data);
+      const html = response.data;
+      const $ = load(html);
 
       // Vérifier que la page est bien une page ETF (pas une page d'erreur)
       const pageTitle = $("title").text() || "";
-      if (pageTitle.includes("Error") || pageTitle.includes("Not Found") || response.data.length < 1000) {
+      if (pageTitle.includes("Error") || pageTitle.includes("Not Found") || html.length < 1000) {
         console.warn(`  ❌ JustETF: page non trouvée pour ${isin}`);
         return null;
       }
@@ -129,9 +137,179 @@ export class JustETFProvider implements DataProvider {
         provider: "justetf",
       };
     } catch (error: any) {
-      console.error(`  ❌ JustETF provider failed for ${isin}: ${error.message}`);
+      console.warn(`  ❌ JustETF provider failed for ${isin}: ${error.message}`);
       return null;
     }
+  }
+
+  /* ── Extraction des données amChartData (fallback quand HTML parsing) ── */
+
+  private extractFrontendState(html: string): {
+    assetAllocation?: Array<{ Type: string; Value: number; SalePosition?: string }>;
+    countryExposure?: Array<{ Type: string; Value: number; SalePosition?: string }>;
+    sectorBreakdown?: Array<{ Type: string; Value: number; SalePosition?: string }>;
+  } | null {
+    try {
+      const match = html.match(/<script id="frontend-state" type="application\/json">([\s\S]*?)<\/script>/);
+      if (!match) return null;
+
+      const state = JSON.parse(match[1]);
+      const firstKey = Object.keys(state)[0];
+      const results = state[firstKey]?.b?.results;
+      if (!results || results.length === 0) return null;
+
+      const etf = results[0];
+      const assetAllocation: Array<{ Type: string; Value: number; SalePosition?: string }> = [];
+      const countryExposure: Array<{ Type: string; Value: number; SalePosition?: string }> = [];
+      const sectorBreakdown: Array<{ Type: string; Value: number; SalePosition?: string }> = [];
+
+      // Parcourir tous les champs name/value de l'ETF
+      for (const [key, value] of Object.entries(etf)) {
+        if (typeof value !== "number") continue;
+
+        const name = key;
+        const pct = value;
+
+        // Ignorer les valeurs nulles ou négatives
+        if (pct <= 0) continue;
+
+        // Allocation d'actifs (Actions, Obligations, Trésorerie, etc.)
+        if (
+          name === "Actions" ||
+          name === "Obligations" ||
+          name === "Trésorerie" ||
+          name === "Privilégiées" ||
+          name === "Convertibles" ||
+          name === "Autre"
+        ) {
+          assetAllocation.push({ Type: name, Value: pct, SalePosition: "N" });
+        }
+        // Marchés développés / émergents (à ignorer pour éviter le double comptage)
+        else if (name === "Developed Markets" || name === "Emerging Markets") {
+          // Ignorer - ces catégories sont des agrégats, pas des pays
+        }
+        // Secteurs (contiennent des mots comme "Technologie", "Finance", "Santé", etc.)
+        else if (
+          name === "Technologie" ||
+          name === "Services financiers" ||
+          name === "Industrie" ||
+          name === "Santé" ||
+          name === "Biens de consommation cycliques" ||
+          name === "Biens de consommation non cycliques" ||
+          name === "Services de communication" ||
+          name === "Énergie" ||
+          name === "Matériaux de base" ||
+          name === "Immobilier" ||
+          name === "Services aux collectivités"
+        ) {
+          sectorBreakdown.push({ Type: name, Value: pct, SalePosition: "N" });
+        }
+        // Pays (contiennent des noms de pays connus)
+        else if (this.isCountryName(name)) {
+          countryExposure.push({ Type: name, Value: pct, SalePosition: "N" });
+        }
+      }
+
+      return {
+        assetAllocation: assetAllocation.length > 0 ? assetAllocation : undefined,
+        countryExposure: countryExposure.length > 0 ? countryExposure : undefined,
+        sectorBreakdown: sectorBreakdown.length > 0 ? sectorBreakdown : undefined,
+      };
+    } catch (_e) {
+      return null;
+    }
+  }
+
+  private isCountryName(name: string): boolean {
+    const countryNames = [
+      "États-Unis", "États-Unis d'Amérique", "Japon", "Royaume-Uni", "Canada",
+      "France", "Suisse", "Allemagne", "Espagne", "Italie", "Pays-Bas", "Australie",
+      "Chine", "Irlande", "Luxembourg", "Suède", "Danemark", "Norvège", "Finlande",
+      "Belgique", "Autriche", "Portugal", "Hong Kong", "Singapour", "Corée du Sud",
+      "Taïwan", "Israël", "Brésil", "Mexique", "Chili", "Afrique du Sud",
+      "Nouvelle-Zélande", "Pologne", "Tchéquie", "Hongrie", "Grèce", "Turquie",
+      "Inde", "Indonésie", "Malaisie", "Thaïlande", "Vietnam", "Philippines",
+      "Arabie saoudite", "Émirats arabes unis", "Qatar", "Koweït",
+      "Etats-Unis", // Variante sans accent trouvée sur Boursorama
+    ];
+    return countryNames.includes(name);
+  }
+
+  private isSectorName(name: string): boolean {
+    const sectorNames = [
+      "Technologie", "Finance", "Services financiers", "Industrie", "Produits industriels",
+      "Santé", "Biens de consommation cycliques", "Biens de consommation non cycliques",
+      "Services de communication", "Énergie", "Matériaux de base", "Immobilier",
+      "Services aux collectivités",
+    ];
+    return sectorNames.includes(name);
+  }
+
+  /* ── Holdings extraction ──────────────────────────────────────── */
+
+  private extractHoldings($: CheerioAPI): Array<{ SecurityName: string; Weighting: number }> {
+    const result: Array<{ SecurityName: string; Weighting: number }> = [];
+
+    const holdingsSection = $("app-top-holdings");
+    if (holdingsSection.length === 0) return result;
+
+    const rows = holdingsSection.find("tbody tr");
+    rows.each((_idx, rowEl) => {
+      const rowText = $(rowEl).text().trim();
+
+      // Extraire le nom de l'entreprise (dans un lien /fr/stock-profile/...)
+      const nameMatch = rowText.match(/^(\d+)\s+([A-Za-z0-9À-ÿ\s\.\-&()]+?)\s+/);
+      if (!nameMatch) return;
+
+      const name = nameMatch[2].trim();
+      if (!name || name.length < 2) return;
+
+      // Extraire le poids (dernier pourcentage dans la ligne)
+      const pctMatches = rowText.match(/(\d+[,.]\d+)\s*%/g);
+      if (!pctMatches || pctMatches.length === 0) return;
+
+      const lastPct = pctMatches[pctMatches.length - 1];
+      const pct = parseFloat(lastPct.replace(",", "."));
+      if (Number.isNaN(pct) || pct <= 0) return;
+
+      result.push({ SecurityName: name, Weighting: pct });
+    });
+
+    return result;
+  }
+
+  /* ── Helpers ─────────────────────────────────────────────────────── */
+
+  private extractText($: CheerioAPI, selector: string): string {
+    const el = $(selector).first();
+    return el ? el.text().trim() : "";
+  }
+
+  private extractNumberFromRow(text: string): number | null {
+    const match = text.match(/([\d\s.,]+)\s*%?/);
+    if (!match) return null;
+    const cleaned = match[1].replace(/\s/g, "").replace(",", ".");
+    const num = parseFloat(cleaned);
+    return Number.isNaN(num) ? null : num;
+  }
+
+  private detectAssetType($: CheerioAPI): SecurityDataResponse["type"] {
+    // Chercher dans tout le texte de la page des indices de classe d'actif
+    const fullText = $("body").text().toLowerCase();
+
+    if (fullText.includes("obligation") || fullText.includes("bond") || fullText.includes("anleihen")) {
+      return "Fund";
+    }
+    if (fullText.includes("liquidit") || fullText.includes("cash") || fullText.includes("geldmarkt")) {
+      return "Fund";
+    }
+    if (fullText.includes("actions") || fullText.includes("equity") || fullText.includes("aktien")) {
+      return "Fund";
+    }
+    if (fullText.includes("etf")) {
+      return "Fund";
+    }
+    return "Unknown";
   }
 
   /* ── Table type detection ────────────────────────────────────────── */
@@ -223,51 +401,26 @@ export class JustETFProvider implements DataProvider {
     const rows = $(tableElement).find("tr");
     rows.each((_idx, rowEl) => {
       const rowText = $(rowEl).text().trim();
-      const pct = this.extractNumberFromRow(rowText);
-      if (pct === null || pct <= 0) return;
 
-      const nameMatch = rowText.match(/^([A-Za-z0-9À-ÿ\s\.\-&()]+?)\s*[\d\s.,]+%?/);
-      if (nameMatch) {
-        const name = nameMatch[1].trim();
-        if (name && name.length > 1) {
-          result.push({ SecurityName: name, Weighting: pct });
-        }
-      }
+      // Extraire le nom de l'entreprise (dans un lien /fr/stock-profile/...)
+      const nameMatch = rowText.match(/^(\d+)\s+([A-Za-z0-9À-ÿ\s\.\-&()]+?)\s+/);
+      if (!nameMatch) return;
+
+      const name = nameMatch[2].trim();
+      if (!name || name.length < 2) return;
+
+      // Extraire le poids (dernier pourcentage dans la ligne)
+      const pctMatches = rowText.match(/(\d+[,.]\d+)\s*%/g);
+      if (!pctMatches || pctMatches.length === 0) return;
+
+      const lastPct = pctMatches[pctMatches.length - 1];
+      const pct = parseFloat(lastPct.replace(",", "."));
+      if (Number.isNaN(pct) || pct <= 0) return;
+
+      result.push({ SecurityName: name, Weighting: pct });
     });
+
     return result;
   }
 
-  /* ── Helpers ─────────────────────────────────────────────────────── */
-
-  private extractText($: CheerioAPI, selector: string): string {
-    const el = $(selector).first();
-    return el ? el.text().trim() : "";
-  }
-
-  private extractNumberFromRow(text: string): number | null {
-    const match = text.match(/([\d\s.,]+)\s*%?/);
-    if (!match) return null;
-    const cleaned = match[1].replace(/\s/g, "").replace(",", ".");
-    const num = parseFloat(cleaned);
-    return Number.isNaN(num) ? null : num;
-  }
-
-  private detectAssetType($: CheerioAPI): SecurityDataResponse["type"] {
-    // Chercher dans tout le texte de la page des indices de classe d'actif
-    const fullText = $("body").text().toLowerCase();
-
-    if (fullText.includes("obligation") || fullText.includes("bond") || fullText.includes("anleihen")) {
-      return "Fund";
-    }
-    if (fullText.includes("liquidit") || fullText.includes("cash") || fullText.includes("geldmarkt")) {
-      return "Fund";
-    }
-    if (fullText.includes("actions") || fullText.includes("equity") || fullText.includes("aktien")) {
-      return "Fund";
-    }
-    if (fullText.includes("etf")) {
-      return "Fund";
-    }
-    return "Unknown";
-  }
 }

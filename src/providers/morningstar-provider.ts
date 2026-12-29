@@ -2,6 +2,7 @@ import axios, { AxiosError } from "axios";
 import config from "config";
 import { XMLParser } from "fast-xml-parser";
 import { DataProvider, NormalizedSecurityData, SecurityDataResponse } from "./data-provider";
+import { RateLimiter } from "./rate-limiter";
 import { PPSecurity } from "../types";
 
 /*
@@ -17,6 +18,7 @@ export class MorningstarProvider implements DataProvider {
   private viewId: string;
   private username: string | undefined;
   private password: string | undefined;
+  private static rateLimiter: RateLimiter;
 
   constructor() {
     this.domain = config.get("morningstar.domain");
@@ -27,6 +29,10 @@ export class MorningstarProvider implements DataProvider {
       this.username = config.get("morningstar.username");
       this.password = config.get("morningstar.password");
     }
+  }
+
+  static setRateLimiter(rateLimiter: RateLimiter): void {
+    MorningstarProvider.rateLimiter = rateLimiter;
   }
 
   getProviderName(): string {
@@ -45,6 +51,7 @@ export class MorningstarProvider implements DataProvider {
     const url = `https://www.morningstar.${this.domain}/Common/funds/snapshot/PortfolioSAL.aspx`;
 
     try {
+      await MorningstarProvider.rateLimiter!.acquire("morningstar");
       const response = await axios.get<string>(url).then((response) => response.data);
       const tokenRegex = /const maasToken \=\s\"(.+)\"/;
       const match = response.match(tokenRegex);
@@ -73,6 +80,7 @@ export class MorningstarProvider implements DataProvider {
     };
 
     try {
+      await MorningstarProvider.rateLimiter!.acquire("morningstar");
       const response = await axios.post(url, null, { headers }).then((res) => res.data);
       if (response && response.access_token) {
         this.bearerToken = response.access_token;
@@ -108,6 +116,7 @@ export class MorningstarProvider implements DataProvider {
     const headers = { Authorization: `Bearer ${token}`, accept: "application/json" };
 
     try {
+      await MorningstarProvider.rateLimiter!.acquire("morningstar");
       const response = await axios.get(url, { params, headers }).then((response) => response.data);
       if (response && response.length > 0) {
         if (typeof response === "string") {
@@ -161,6 +170,7 @@ export class MorningstarProvider implements DataProvider {
     }
 
     try {
+      await MorningstarProvider.rateLimiter!.acquire("morningstar");
       const response = await axios.get(url, { params, headers });
       return response.data;
     } catch (_error) {
@@ -171,11 +181,12 @@ export class MorningstarProvider implements DataProvider {
   }
 
   private async findSecidFromWebsite(isin: string): Promise<SecurityDataResponse | null> {
-    const url = `https://global.morningstar.com/api/v1/${this.domain}/search/securities`;
+    const url = `https://www.morningstar.${this.domain}/api/v1/search/securities`;
     const params = { query: `((isin ~= "${isin}"))` };
     const headers = { "user-agent": "Mozilla/5.0" };
 
     try {
+      await MorningstarProvider.rateLimiter!.acquire("morningstar");
       const response = await axios.get(url, { params, headers });
       const results = response.data?.results;
       if (results && results.length > 0) {

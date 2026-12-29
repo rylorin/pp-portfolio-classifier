@@ -1,4 +1,5 @@
 import { DataProvider, NormalizedSecurityData, SecurityDataResponse } from "./data-provider";
+import { RateLimiter } from "./rate-limiter";
 import { PPSecurity } from "../types";
 
 /**
@@ -11,13 +12,20 @@ import { PPSecurity } from "../types";
  *
  * Le module yahoo-finance2 est maintenu par la communauté et gère
  * les headers, cookies et rate limiting de Yahoo Finance automatiquement.
+ *
+ * Le rate-limiter est appliqué avant chaque appel pour éviter d'être blacklisté.
  */
 export class YahooProvider implements DataProvider {
   private yf: any;
+  private static rateLimiter: RateLimiter;
 
   constructor() {
     const YahooFinance = require("yahoo-finance2").default;
     this.yf = new YahooFinance({ suppressNotices: ["yahooSurvey"] });
+  }
+
+  static setRateLimiter(rateLimiter: RateLimiter): void {
+    YahooProvider.rateLimiter = rateLimiter;
   }
 
   getProviderName(): string {
@@ -39,10 +47,12 @@ export class YahooProvider implements DataProvider {
 
       console.log(`  🔍 Yahoo: fetching data for ${ticker}`);
 
+      await YahooProvider.rateLimiter!.acquire("yahoo");
       // Appel 1: quote() pour obtenir le quoteType (EQUITY, ETF, etc.)
       const quoteResult: any = await this.yf.quote(ticker);
       const quoteType = quoteResult?.quoteType;
 
+      await YahooProvider.rateLimiter!.acquire("yahoo");
       // Appel 2: quoteSummary() pour obtenir les détails (secteur, industrie, pays)
       const summaryResult: any = await this.yf.quoteSummary(ticker, {
         modules: ["assetProfile", "summaryProfile", "defaultKeyStatistics"],

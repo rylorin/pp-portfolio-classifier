@@ -330,6 +330,30 @@ Add an `embeddedTaxonomies` section to your `config/local.json`:
 
 ![List of stocks and holdings from Top 10 of each fund](https://raw.githubusercontent.com/rylorin/pp-portfolio-classifier/refs/heads/main/docs/img/top-10-holdings.png)
 
+## Rate limiting (anti-blocage)
+
+Pour éviter d'être blacklisté par les sites de données (notamment JustETF et ExtraETF), chaque provider utilise un `RateLimiter` qui limite le nombre d'appels par unité de temps.
+
+### Configuration (`config/default.json` ou `config/local.json`)
+
+```json
+{
+  "providers": {
+    "rateLimit": {
+      "maxCalls": 5,
+      "windowMs": 60000
+    }
+  }
+}
+```
+
+- `maxCalls` : nombre maximum d'appels par fenêtre de temps (défaut: 5)
+- `windowMs` : durée de la fenêtre en millisecondes (défaut: 60000 = 1 minute)
+
+Le `ProviderRouter` initialise un `RateLimiter` unique partagé par tous les providers. Chaque appel HTTP (`axios.get`) est précédé d'un `await rateLimiter.acquire(providerName)` qui attend si nécessaire avant d'effectuer la requête.
+
+---
+
 ## ✨ Contributions
 
 Contributions are welcome! Please submit a _pull request_ to
